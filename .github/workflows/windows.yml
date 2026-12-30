@@ -1,0 +1,27 @@
+name: Windows build
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build, test and package
+        shell: pwsh
+        run: .\build.ps1 -Test -Package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: QuotaLeaf-win-x64
+          if-no-files-found: error
+          path: |
+            build/QuotaLeaf-*-win-x64.zip
+            build/SHA256SUMS.txt
