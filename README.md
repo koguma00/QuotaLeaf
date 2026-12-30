@@ -1,4 +1,4 @@
-﻿<p align="center"><img src="assets/icon.png" width="76" alt=""></p>
+<p align="center"><img src="assets/icon.png" width="76" alt=""></p>
 <h1 align="center">Quota Leaf</h1>
 <p align="center">Keep an eye on Codex usage from the Windows taskbar.</p>
 <p align="center"><a href="README.ko.md">한국어</a> · <a href="#get-started">Get started</a> · <a href="#how-the-estimate-works">Estimates</a> · <a href="#build">Build</a></p>
@@ -13,7 +13,7 @@ All screenshots use fictional examples. Quota Leaf is an independent community p
 
 ## Get started
 
-1. On Windows 11 x64 with .NET Framework 4.8, open this repository's **Releases** and download **QuotaLeaf-v0.1.0-win-x64.zip**. If there is no published release yet, [build from source](#build).
+1. On Windows 11 x64 with .NET Framework 4.8, [download the portable ZIP](https://github.com/koguma00/QuotaLeaf/releases/download/v0.2.0/QuotaLeaf-v0.2.0-win-x64.zip) or [build from source](#build).
 2. Extract the ZIP to a folder you plan to keep. Run **QuotaLeaf.exe**. This portable build is unsigned. It needs no administrator account, API key or separate login.
 3. Use Codex locally. The first scan can take a while. The app checks for appended session data every 30 seconds. **F5** refreshes the dashboard. A dash means a measurement is unavailable or a quota window has expired.
 4. Right-click the widget or tray icon for English/Korean, individual displays, position, width, sign-in startup, alerts and chat titles. Startup, notifications and title lookup are off by default. The **×** button hides the window. Choose **Quit** to exit.
@@ -22,9 +22,21 @@ Uninstall by turning off **Start at sign-in**, quitting and deleting the extract
 
 Enable **Show chat and project names** to see the saved chat name above the project in the list and [details](assets/detail.png). If the name is missing, the older title may show the first message. The default view shows an alias and model instead.
 
+## Connected Mode (optional)
+
+**Local mode is the default.** To use your existing ChatGPT sign-in, sign in to the Codex Windows app, then right-click the widget or tray icon and enable **Connected Mode**. The choice persists. No API key is required. Turn it off in the same menu to stop account reads and discard the in-memory snapshot.
+
+Quota Leaf starts the installed Codex app server over private standard input/output for each refresh. Codex authenticates and contacts its service. Quota Leaf requests rate limits and token activity, keeps the relevant fields in memory, and does not copy login tokens or send prompts. The Codex client handles its own logs and authentication. Only the packaged Windows app in the standard WindowsApps location is detected. A standalone CLI is insufficient.
+
+- Account reads run about every two minutes. Use **F5** for a manual refresh. The dashboard shows the source and the last successful read time. A teal dot means connected, gray means connecting, amber means local fallback, and no dot means local mode.
+- Available account data replaces local limits and summary metrics. Blue bars mark dates filled from local sessions while account activity is pending. Date boundaries can differ. Missing or expired limits, an unavailable client or a failed read switch the view to local estimates.
+- Chat shares still come from local token logs. They are hidden when the weekly reset times differ by more than 60 seconds or the weekly window is unavailable. Keep one Codex account per local profile to reduce attribution errors.
+
+**Upgrading from v0.1.0** — Quit the previous version from the tray, replace QuotaLeaf.exe in its existing folder and reopen it. Existing preferences are retained. Connected Mode starts off.
+
 ## How the estimate works
 
-The account percentage and reset time come from the most recent local Codex limit snapshot. A 5-hour window appears only when logged. The chart counts input including cached input plus output. The chat view estimates percentage points of the **full weekly allowance**.
+The account percentage and reset time come from the latest local snapshot or the connected account. A 5-hour window appears only when logged. The chart counts input including cached input plus output. The chat view estimates percentage points of the **full weekly allowance**.
 
 1. For each change in cumulative usage, collect the last request's uncached input, cached input and output. Reasoning is already included in output. Group by session ID, model and reset window.
 2. Multiply the three counts by their respective [Codex Standard credit rates](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business) and divide by one million. [Embedded rates](src/Usage.cs) were checked on 2026-12-30. Unknown rates disable percentage estimates.

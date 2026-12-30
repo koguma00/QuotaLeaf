@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 [assembly:DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 [assembly:System.Reflection.AssemblyTitle("Quota Leaf")]
 [assembly:System.Reflection.AssemblyProduct("Quota Leaf")]
-[assembly:System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.2.0.0")]
 
 static class I18n
 {
@@ -30,7 +30,7 @@ public class Prefs
 {
     public static Prefs Current = new Prefs();
     public bool Korean = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ko";
-    public bool Alerts, Titles, Above;
+    public bool Alerts, Titles, Above, Connected;
     public int Size = 100, Offset = 0;
     public List<string> Disabled = new List<string>();
     public bool Display(string id)
@@ -152,7 +152,10 @@ partial class Leaf
             items.Add(I18n.T("채팅별 주간 사용", "Weekly chats"), null, delegate { Switch(true); });
             items.Add(I18n.T("미니 위젯", "Mini widget"), null, delegate { Open(true); });
             items.Add(I18n.T("트레이로 숨기기", "Hide to tray"), null, delegate { Hide(); });
-            items.Add(I18n.T("새로고침", "Refresh"), null, delegate { RefreshData(); });
+            items.Add(I18n.T("새로고침", "Refresh"), null, delegate { RefreshData(true); });
+            AddItem(items,
+                    I18n.T("Connected Mode  ·  Codex 로그인 사용", "Connected Mode  ·  Use Codex sign-in"),
+                    p.Connected, ToggleConnection);
             items.Add(new ToolStripSeparator());
             var display = new ToolStripMenuItem(I18n.T("모니터 및 위치", "Displays and position"));
             items.Add(display);
@@ -208,7 +211,7 @@ partial class Leaf
             AddItem(items, p.Korean ? "Switch to English" : "한국어로 전환", false,
                     delegate { p.Korean = !p.Korean; });
             items.Add(new ToolStripSeparator());
-            items.Add(I18n.T("종료", "Quit") + "  ·  v0.1.0", null, delegate { Close(); });
+            items.Add(I18n.T("종료", "Quit") + "  ·  v0.2.0", null, delegate { Close(); });
             args.Cancel = false;
         };
         menu.Items.Add("Quota Leaf");

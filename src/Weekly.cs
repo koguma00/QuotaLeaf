@@ -115,19 +115,24 @@ partial class Leaf
     internal static string ChatSubtitle(Chat c)
     {
         return Prefs.Current.Titles && !String.IsNullOrWhiteSpace(c.Project)
-            ? c.Project : String.Join(", ", c.Models.Keys);
+                   ? c.Project
+                   : String.Join(", ", c.Models.Keys);
     }
     void DrawChats()
     {
-        var w = data.Limits.FirstOrDefault(l => l.Minutes == 10080);
-        var chats = data.Chats;
+        var w = Limits.FirstOrDefault(l => l.Minutes == 10080);
+        var chats = VisibleChats;
         var chosen = chats.FirstOrDefault(c => c.Id == selectedId);
         if (w == null || w.When <= DateTime.Now || chats.Count == 0)
         {
             TextAt(
-                ready ? I18n.T("새 주간 한도 기록을 기다리고 있습니다", "Waiting for a weekly usage snapshot")
-                      : I18n.T("세션 기록을 읽고 있습니다…", "Reading sessions…"),
+                Online && ready ? I18n.T("이번 주 로컬 채팅 기록 대기 중", "Waiting for matching local chats")
+                : ready
+                    ? I18n.T("새 주간 한도 기록을 기다리고 있습니다", "Waiting for a weekly usage snapshot")
+                    : I18n.T("세션 기록을 읽고 있습니다…", "Reading sessions…"),
                 22, 115, 16, white, true);
+            TextAt(SourceLabel(), 22, 155, 13, muted);
+            TextAt(I18n.T("새로고침", "Refresh"), 460, 574, 13, green, true, true);
             return;
         }
         double total = chats.Sum(c => c.Cost);
@@ -143,7 +148,9 @@ partial class Leaf
         if (chosen == null)
         {
             firstRow = Math.Min(firstRow, Math.Max(0, chats.Count - 7));
-            TextAt(Prefs.Current.Titles ? I18n.T("채팅 / 프로젝트", "Chat / project") : I18n.T("채팅 / 모델", "Chat / model"), 19, 135, 12, muted, true);
+            TextAt(Prefs.Current.Titles ? I18n.T("채팅 / 프로젝트", "Chat / project")
+                                        : I18n.T("채팅 / 모델", "Chat / model"),
+                   19, 135, 12, muted, true);
             TextAt(I18n.T("표준 크레딧", "Credits"), 360, 135, 12, muted, true, true);
             TextAt(I18n.T("한도 추정", "Est. share"), 460, 135, 12, muted, true, true);
             for (int i = 0; i < 7 && i + firstRow < chats.Count; i++)
@@ -215,14 +222,16 @@ partial class Leaf
                18, 552, 12, muted);
         DateTime date;
         DateTime.TryParse(data.Stamp, out date);
-        TextAt(I18n.T("한도 기록  ", "Snapshot  ") + date.ToLocalTime().ToString("MM/dd HH:mm:ss") +
+        TextAt((connected
+                    ? SourceLabel()
+                    : I18n.T("한도 기록  ", "Snapshot  ") + date.ToLocalTime().ToString("MM/dd HH:mm:ss")) +
                    (errors > 0 ? I18n.T("  ·  오류 ", "  ·  Errors ") + errors + I18n.T("건", "") : ""),
                18, 575, 12, muted);
         TextAt(I18n.T("새로고침", "Refresh"), 460, 574, 13, green, true, true);
     }
     void Page(int n)
     {
-        firstRow = Math.Max(0, Math.Min(data.Chats.Count - 7, firstRow + n));
+        firstRow = Math.Max(0, Math.Min(VisibleChats.Count - 7, firstRow + n));
         Invalidate();
     }
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -234,7 +243,7 @@ partial class Leaf
     {
         if (y >= 568)
         {
-            RefreshData();
+            RefreshData(true);
             return;
         }
         if (selectedId != null)
@@ -250,8 +259,8 @@ partial class Leaf
         else if (y >= 160 && y < 482)
         {
             int n = firstRow + (y - 160) / 46;
-            if (n < data.Chats.Count)
-                selectedId = data.Chats[n].Id;
+            if (n < VisibleChats.Count)
+                selectedId = VisibleChats[n].Id;
         }
         else if (y >= 482 && y < 516)
             Page(x < 385 ? -7 : 7);
@@ -424,7 +433,7 @@ partial class Leaf
             g.ScaleTransform(sx, sy);
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             var w = app.MainLimit();
-            var weekly = app.data.Limits.FirstOrDefault(l => l.Minutes == 10080);
+            var weekly = app.Limits.FirstOrDefault(l => l.Minutes == 10080);
             using (var f = new Font(I18n.FontName, 11.5f, FontStyle.Bold, GraphicsUnit.Pixel)) using (
                 var small = new Font(
                     I18n.FontName, 10.2f, FontStyle.Bold,
@@ -438,26 +447,34 @@ partial class Leaf
                                                                             w != null && w.Left <= 20
                                                                                 ? (light ? "994600"
                                                                                          : "FFCB79")
-                                                                                : (light ? "007968"
-                                                                                         : "60E6B" +
-                                                                                           "A")))) using (var m =
-                                                                                                              new SolidBrush(C(
-                                                                                                                  light
-                                                                                                                      ? "495B72"
-                                                                                                                      : "9FB2BE"))) using (var b =
-                                                                                                                                               new SolidBrush(C(
-                                                                                                                                                   light
-                                                                                                                                                       ? "192638"
-                                                                                                                                                       : "F0F5F6"))) using (var rule =
-                                                                                                                                                                                new Pen(
-                                                                                                                                                                                    C(light
-                                                                                                                                                                                          ? "B4C0C8"
-                                                                                                                                                                                          : "526272"),
-                                                                                                                                                                                    0.8f)) using (var center = new StringFormat {
+                                                                                : (light
+                                                                                       ? "007968"
+                                                                                       : "60E6B" +
+                                                                                             "A")))) using (var m =
+                                                                                                                new SolidBrush(C(
+                                                                                                                    light
+                                                                                                                        ? "495B72"
+                                                                                                                        : "9FB2BE"))) using (var b =
+                                                                                                                                                 new SolidBrush(C(
+                                                                                                                                                     light
+                                                                                                                                                         ? "192638"
+                                                                                                                                                         : "F0F5F6"))) using (var rule =
+                                                                                                                                                                                  new Pen(
+                                                                                                                                                                                      C(light
+                                                                                                                                                                                            ? "B4C0C8"
+                                                                                                                                                                                            : "526272"),
+                                                                                                                                                                                      0.8f)) using (var center = new StringFormat {
                 Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
                 FormatFlags = StringFormatFlags.NoWrap
             })
             {
+                if (app.connected)
+                {
+                    using (var dot = new SolidBrush(C(app.Online    ? (light ? "007968" : "60E6BA")
+                                                      : app.syncing ? (light ? "495B72" : "9FB2BE")
+                                                                    : (light ? "994600" : "FFCB79"))))
+                        g.FillEllipse(dot, 128, 9, 4, 4);
+                }
                 g.DrawLine(rule, 126, 6, 126, 38);
                 g.DrawLine(rule, 232, 6, 232, 38);
                 string[] labels = { "CPU", "GPU", "RAM" },
@@ -475,11 +492,11 @@ partial class Leaf
                                  : w.When.ToString("M'/'d HH:mm") + I18n.T(" 초기화", " reset"),
                              w != null && w.When.Month >= 10 && w.When.Day >= 10 ? small : f, b,
                              new RectangleF(126, 21, 106, 20), center);
-                g.DrawString(
-                    weekly == null || weekly.When <= DateTime.Now
-                        ? I18n.T("채팅", "Chats")
-                        : I18n.T("채팅 " + app.data.Chats.Count + "개", app.data.Chats.Count + " chats"),
-                    f, b, new RectangleF(232, 1, 74, 20), center);
+                g.DrawString(weekly == null || weekly.When <= DateTime.Now
+                                 ? I18n.T("채팅", "Chats")
+                                 : I18n.T("채팅 " + app.VisibleChats.Count + "개",
+                                          app.VisibleChats.Count + " chats"),
+                             f, b, new RectangleF(232, 1, 74, 20), center);
                 g.DrawString(I18n.T("소진량  ›", "Usage  ›"), f, accent, new RectangleF(232, 21, 74, 20),
                              center);
             }
