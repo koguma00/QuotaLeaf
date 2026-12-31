@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 [assembly:DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 [assembly:System.Reflection.AssemblyTitle("Quota Leaf")]
 [assembly:System.Reflection.AssemblyProduct("Quota Leaf")]
-[assembly:System.Reflection.AssemblyVersion("0.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.3.0.0")]
 
 static class I18n
 {
@@ -211,7 +211,7 @@ partial class Leaf
             AddItem(items, p.Korean ? "Switch to English" : "한국어로 전환", false,
                     delegate { p.Korean = !p.Korean; });
             items.Add(new ToolStripSeparator());
-            items.Add(I18n.T("종료", "Quit") + "  ·  v0.2.0", null, delegate { Close(); });
+            items.Add(I18n.T("종료", "Quit") + "  ·  v0.3.0", null, delegate { Close(); });
             args.Cancel = false;
         };
         menu.Items.Add("Quota Leaf");

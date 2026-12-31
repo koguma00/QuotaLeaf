@@ -118,6 +118,121 @@ partial class Leaf
                    ? c.Project
                    : String.Join(", ", c.Models.Keys);
     }
+    static string ShareLabel(double? share)
+    {
+        return share.HasValue ? share.Value.ToString("0.00") + "%p" : "—";
+    }
+    static string ExtraLabel(decimal? amount)
+    {
+        return !amount.HasValue                            ? "—"
+               : amount.Value > 0 && amount.Value < 0.005m ? "<0.01"
+                                                           : amount.Value.ToString("N2");
+    }
+    void DrawSplit(List<Chat> chats, Chat chosen, Limit w)
+    {
+        WeekSplit split = data.Split;
+        var net = split.Net(w);
+        string cut =
+            split.Cut == 0
+                ? I18n.T("전환 시각 확인 중", "Waiting for a local snapshot")
+                : DateTimeOffset.FromUnixTimeMilliseconds(split.Cut).LocalDateTime.ToString("MM/dd HH:mm");
+        TextAt(chosen == null ? I18n.T("주간 한도와 추가 사용", "Quota and credits")
+                              : I18n.T("채팅별 계산 내역", "Chat breakdown"),
+               18, 65, 19, white, true);
+        TextAt(I18n.T("순감소  ", "Net drop  ") + ExtraLabel(net), 460, 69, 15, blue, true, true);
+        TextAt(split.Cut == 0 ? cut
+                              : I18n.T("한도 소진  ", "Exhausted  ") + cut + "   ·   " +
+                                    w.When.ToString("MM/dd HH:mm") + I18n.T(" 초기화", " reset"),
+               19, 101, 13, muted);
+        if (chosen == null)
+        {
+            firstRow = Math.Min(firstRow, Math.Max(0, chats.Count - 7));
+            TextAt(I18n.T("채팅", "Chat"), 19, 135, 12, muted, true);
+            TextAt(I18n.T("주간 한도", "Quota"), 342, 135, 12, muted, true, true);
+            TextAt(I18n.T("추가 크레딧", "Extra credits"), 460, 135, 12, muted, true, true);
+            for (int i = 0; i < 7 && firstRow + i < chats.Count; i++)
+            {
+                Chat c = chats[firstRow + i];
+                int y = 160 + i * 46;
+                Box(18, y, 444, 42, panel, 6);
+                ClipText(ChatLabel(c), 26, y + 1, 230, 14, white, true);
+                ClipText(ChatSubtitle(c), 26, y + 21, 230, 11, muted, false);
+                var share = split.Share(c);
+                var extra = split.Extra(c, w);
+                TextAt(ShareLabel(share), 342, y + 10, 14, share == 0 ? muted : green, true, true);
+                string amount = ExtraLabel(extra);
+                TextAt(amount, 456, y + 10, amount.Length > 10 ? 12 : 14, extra == 0 ? muted : blue, true,
+                       true);
+                if (extra > 0 && net > 0)
+                    Box(357, y + 34, (float)(95m * extra.Value / net.Value), 2, blue);
+            }
+            TextAt(I18n.T("행 선택으로 상세 보기", "Select a chat for details"), 18, 489, 12, muted);
+            if (chats.Count > 7)
+                TextAt("◀     " + (firstRow + 1) + "–" + Math.Min(firstRow + 7, chats.Count) + " / " +
+                           chats.Count + "     ▶",
+                       460, 487, 14, white, true, true);
+        }
+        else
+        {
+            Box(18, 138, 444, 117, panel, 10);
+            ClipText(ChatLabel(chosen), 28, 143, 424, 15, white, true);
+            ClipText(ChatSubtitle(chosen), 28, 165, 424, 11, muted, false);
+            TextAt(I18n.T("주간 한도", "Weekly share"), 28, 190, 12, muted);
+            TextAt(I18n.T("추가 크레딧 추정", "Est. extra credits"), 238, 190, 12, muted);
+            TextAt(ShareLabel(split.Share(chosen)), 28, 207, 21, green, true);
+            TextAt(ExtraLabel(split.Extra(chosen, w)), 238, 207, 21, blue, true);
+            TextAt(I18n.T("표준 단가 환산", "Standard rates"), 19, 270, 12, muted);
+            TextAt(I18n.T("이 채팅", "This chat"), 298, 270, 12, muted, false, true);
+            TextAt(I18n.T("전체 채팅", "All chats"), 454, 270, 12, muted, false, true);
+            for (int i = 0; i < 2; i++)
+            {
+                bool before = i == 0;
+                int y = 296 + i * 30;
+                bool ok = split.Cut > 0 &&
+                          (before ? !split.UnknownBefore && split.HasHistory : !split.UnknownAfter);
+                TextAt(before ? I18n.T("소진 시점까지", "Through cutoff")
+                              : I18n.T("소진 이후", "After cutoff"),
+                       19, y, 14, white);
+                TextAt(ok ? (before ? chosen.Included : chosen.ExtraWeight).ToString("N2") : "—", 298, y, 14,
+                       white, true, true);
+                TextAt(ok ? (before ? split.Before : split.After).ToString("N2") : "—", 454, y, 14, white,
+                       true, true);
+            }
+            Box(20, 358, 439, 1, dim);
+            TextAt(I18n.T("전환 잔액", "Opening balance"), 19, 370, 13, muted);
+            TextAt(ExtraLabel(split.Opening), 204, 370, 14, white, true, true);
+            TextAt(I18n.T("현재 잔액", "Latest balance"), 245, 370, 13, muted);
+            TextAt(ExtraLabel(w.Left == 0 && !w.Unlimited ? w.Balance : null), 455, 370, 14, white, true,
+                   true);
+            TextAt(I18n.T("추가 크레딧 = 잔액 순감소 × 소진 이후 이 채팅의 비용 비중",
+                          "Extra = net balance drop × share of costs after cutoff"),
+                   19, 409, 13, muted);
+            Box(18, 460, 124, 39, dim);
+            TextAt(I18n.T("‹  채팅 목록", "‹  All chats"), 34, 468, 14, white, true);
+            Box(258, 460, 204, 39, dim);
+            TextAt(I18n.T("전체 주간 토큰 상세  ›", "Full week tokens  ›"), 281, 468, 14, white, true);
+        }
+        Box(18, 519, 444, 1, dim);
+        string note = split.UnknownBefore || split.UnknownAfter
+                          ? I18n.T("단가 미지원 구간은 추정치를 표시하지 않습니다.",
+                                   "Unknown rates prevent some estimates.")
+                      : !net.HasValue ? I18n.T("전환·현재 잔액을 비교할 수 없어 추가분 계산을 보류합니다.",
+                                               "Balance comparison unavailable.")
+                      : !split.HasHistory ? I18n.T("소진 전 기록이 없어 주간 비율을 표시하지 않습니다.",
+                                                   "Pre-cutoff history unavailable.")
+                      : split.After <= 0 && net > 0
+                          ? I18n.T("소진 이후 기록이 없어 차감액을 배분할 수 없습니다.",
+                                   "No local cost data after cutoff.")
+                          : I18n.T("주간 비율은 소진 시점에 고정 · 추가분은 이후 비용으로 배분",
+                                   "Quota frozen at cutoff. Extra credits are estimated.");
+        TextAt(note, 18, 530, 12, amber);
+        TextAt(I18n.T("충전·환불·다른 기기 사용 시 실제 차감과 다를 수 있습니다.",
+                      "Top-ups, refunds and other devices affect the estimate."),
+               18, 552, 12, muted);
+        TextAt(connected ? SourceLabel() : I18n.T("로컬 기록", "Local history"), 18, 575, 12, muted);
+        TextAt(I18n.T("새로고침", "Refresh"), 460, 574, 13, green, true, true);
+    }
+    bool fullWeek;
     void DrawChats()
     {
         var w = Limits.FirstOrDefault(l => l.Minutes == 10080);
@@ -133,6 +248,12 @@ partial class Leaf
                 22, 115, 16, white, true);
             TextAt(SourceLabel(), 22, 155, 13, muted);
             TextAt(I18n.T("새로고침", "Refresh"), 460, 574, 13, green, true, true);
+            return;
+        }
+        bool spent = data.Split.Cut > 0 || w.Left == 0;
+        if (spent && (chosen == null || !fullWeek))
+        {
+            DrawSplit(chats, chosen, w);
             return;
         }
         double total = chats.Sum(c => c.Cost);
@@ -178,8 +299,11 @@ partial class Leaf
             Box(18, 138, 444, 76, panel);
             ClipText(ChatLabel(chosen), 28, 139, 424, 15, white, true);
             ClipText(ChatSubtitle(chosen), 28, 160, 424, 11, muted, false);
-            TextAt(valid ? ((100 - w.Left) * chosen.Cost / total).ToString("0.00") + "%p" : "—", 28, 174,
-                   22, green, true);
+            if (spent)
+                TextAt(ShareLabel(data.Split.Share(chosen)), 28, 174, 22, green, true);
+            else
+                TextAt(valid ? ((100 - w.Left) * chosen.Cost / total).ToString("0.00") + "%p" : "—", 28,
+                       174, 22, green, true);
             TextAt(chosen.Unknown ? I18n.T("단가 미지원", "Rate unavailable")
                                   : chosen.Cost.ToString("N2") + " / " + total.ToString("N2") +
                                         I18n.T(" 크레딧", " credits"),
@@ -205,11 +329,19 @@ partial class Leaf
                 TextAt(known ? price[i].ToString() : "—", 341, y, 14, muted, false, true);
                 TextAt(known ? (nums[i] * price[i] / 1e6).ToString("N2") : "—", 460, y, 14, blue, true, true);
             }
-            TextAt(I18n.T("계정 사용률 × 이 채팅 크레딧 ÷ 로컬 전체 크레딧",
-                          "Account usage × chat credits ÷ all local credits"),
-                   19, 420, 14, white);
+            if (spent)
+                TextAt(I18n.T("한도 고정 · 아래 비용은 주간 전체 표준 단가 기준",
+                              "Fixed share · costs use full-week tokens"),
+                       19, 420, 14, white);
+            else
+                TextAt(I18n.T("계정 사용률 × 이 채팅 크레딧 ÷ 로컬 전체 크레딧",
+                              "Account usage × chat credits ÷ all local credits"),
+                       19, 420, 14, white);
             Box(18, 460, 124, 39, dim);
-            TextAt(I18n.T("‹  채팅 목록", "‹  All chats"), 34, 468, 14, white, true);
+            if (spent)
+                TextAt(I18n.T("‹  계산 내역", "‹  Breakdown"), 30, 468, 14, white, true);
+            else
+                TextAt(I18n.T("‹  채팅 목록", "‹  All chats"), 34, 468, 14, white, true);
         }
         Box(18, 519, 444, 1, dim);
         TextAt(valid ? I18n.T("Codex 표준 속도 기준  ·  실제 청구량과 다를 수 있음",
@@ -246,6 +378,35 @@ partial class Leaf
             RefreshData(true);
             return;
         }
+        var current = Limits.FirstOrDefault(l => l.Minutes == 10080);
+        if (selectedId != null && current != null && (data.Split.Cut > 0 || current.Left == 0))
+        {
+            if (!fullWeek)
+            {
+                if (y >= 455 && y < 510)
+                {
+                    if (x >= 245)
+                        fullWeek = true;
+                    else
+                    {
+                        selectedId = null;
+                        modelIndex = 0;
+                    }
+                }
+                Invalidate();
+                return;
+            }
+            if (y >= 218 && y < 265)
+                modelIndex++;
+            else
+            {
+                fullWeek = false;
+                modelIndex = 0;
+            }
+            Invalidate();
+            return;
+        }
+        fullWeek = false;
         if (selectedId != null)
         {
             if (y >= 218 && y < 265)
@@ -269,6 +430,7 @@ partial class Leaf
     void Switch(bool chat, Screen target = null)
     {
         weeklyView = chat;
+        fullWeek = false;
         selectedId = null;
         modelIndex = 0;
         Open(false, target);
@@ -484,9 +646,21 @@ partial class Leaf
                     g.DrawString(labels[i], f, m, new RectangleF(i * 41, 2, 41, 18), center);
                     g.DrawString(values[i], number, b, new RectangleF(i * 41, 19, 41, 22), center);
                 }
-                g.DrawString(w != null && w.Minutes != 10080 ? app.Label(w) : I18n.T("주간 잔여", "Weekly"),
-                             f, m, new RectangleF(131, 1, 56, 20), center);
-                g.DrawString(app.Pct(w), number, accent, new RectangleF(186, 1, 42, 20), center);
+                string credit = w == null ? null : w.Credits(true);
+                if (credit != null)
+                {
+                    g.DrawString(I18n.T("크레딧", "Credits"), small, m, new RectangleF(132, 1, 40, 20),
+                                 center);
+                    g.DrawString(credit, credit.Length > 6 ? small : f, b, new RectangleF(172, 1, 59, 20),
+                                 center);
+                }
+                else
+                {
+                    g.DrawString(w != null && w.Minutes != 10080 ? app.Label(w)
+                                                                 : I18n.T("주간 잔여", "Weekly"),
+                                 f, m, new RectangleF(131, 1, 56, 20), center);
+                    g.DrawString(app.Pct(w), number, accent, new RectangleF(186, 1, 42, 20), center);
+                }
                 g.DrawString(w == null
                                  ? (app.ready ? I18n.T("기록 없음", "No data") : I18n.T("집계 중", "Loading"))
                                  : w.When.ToString("M'/'d HH:mm") + I18n.T(" 초기화", " reset"),

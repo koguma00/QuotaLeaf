@@ -26,7 +26,7 @@ public class Chat
 {
     public string Id, Name, Project;
     public Dictionary<string, Usage> Models = new Dictionary<string, Usage>();
-    public double Cost;
+    public double Cost, Included, ExtraWeight;
     public bool Unknown;
     public static Dictionary<string, double[]> Rates = new Dictionary<string, double[]> {
         { "gpt-6.3-astra", new[] { 200.0, 10, 1000 } },   { "gpt-6.2-astra", new[] { 200.0, 10, 1000 } },

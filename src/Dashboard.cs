@@ -161,11 +161,15 @@ partial class Leaf : Form
         g.Clear(C(bg));
         var l = MainLimit();
         var today = DateTime.Today;
+        string credit = l == null ? null : l.Credits(false);
         if (compact)
         {
             Box(12, 13, 6, 28, green);
-            TextAt(l == null ? I18n.T("한도", "Quota") : Label(l), 26, 6, 12, muted);
-            TextAt(Pct(l), 24, 21, 19, green, true);
+            TextAt(credit != null ? I18n.T("크레딧", "Credits")
+                   : l == null    ? I18n.T("한도", "Quota")
+                                  : Label(l),
+                   24, 6, 12, muted);
+            TextAt(credit != null ? l.Credits(true) : Pct(l), 22, 22, credit != null ? 12 : 18, green, true);
             string[] shortLabels = { "CPU", "GPU", "RAM" }, shortValues = { cpu + "%", GpuText, ram + "%" };
             for (int i = 0; i < 3; i++)
             {
@@ -197,24 +201,37 @@ partial class Leaf : Form
                    35, 114, 17, white, true);
         else
         {
-            TextAt(Label(l) + I18n.T(" 잔여량", " remaining"), 34, 76, 15, white, true);
+            TextAt(credit != null ? I18n.T("남은 크레딧", "Credits remaining")
+                                  : Label(l) + I18n.T(" 잔여량", " remaining"),
+                   34, 76, 15, white, true);
             TextAt((Online ? "CONNECTED   ·   " : "") + (Online ? server.Plan : data.Plan).ToUpperInvariant(),
                    443, 78, 12, green, true, true);
-            TextAt(Pct(l), 30, 96, 41, l.Left <= 20 ? amber : green, true);
+            if (credit != null)
+                TextAt(credit, 30, 100, credit.Length > 10 ? 25 : 34, green, true);
+            else
+                TextAt(Pct(l), 30, 96, 41, l.Left <= 20 ? amber : green, true);
             TextAt(Until(l), 444, 105, 15, white, true, true);
             TextAt(l.When.ToString("MM/dd  HH:mm") + I18n.T(" 초기화", " reset"), 444, 130, 13, muted, false,
                    true);
-            Box(36, 161, 408, 9, dim);
+            if (credit != null)
+                Box(36, 164, 408, 1, dim);
+            else
+                Box(36, 161, 408, 9, dim);
             if (l.When > DateTime.Now)
                 Box(36, 161, (float)(4.08 * l.Left), 9, l.Left <= 20 ? amber : green);
             var other = Limits.FirstOrDefault(a => a != l);
-            TextAt(other == null
-                       ? I18n.T("사용량  ", "Used  ") +
-                             (l.When > DateTime.Now ? (100 - l.Left).ToString("0.#") + "%" : "—") +
-                             "   ·   " + l.Minutes / 60 + I18n.T("시간 기준", "h window")
-                       : Label(other) + I18n.T(" 잔여  ", " left  ") + Pct(other) + "   ·   " +
-                             other.When.ToString("MM/dd HH:mm") + I18n.T(" 초기화", " reset"),
-                   34, 180, 13, muted);
+            if (credit != null)
+                TextAt(Label(l) + I18n.T(" 잔여 0%", " left 0%") +
+                           (other == null ? "" : "   ·   " + Label(other) + "  " + Pct(other)),
+                       34, 180, 13, muted);
+            else
+                TextAt(other == null
+                           ? I18n.T("사용량  ", "Used  ") +
+                                 (l.When > DateTime.Now ? (100 - l.Left).ToString("0.#") + "%" : "—") +
+                                 "   ·   " + l.Minutes / 60 + I18n.T("시간 기준", "h window")
+                           : Label(other) + I18n.T(" 잔여  ", " left  ") + Pct(other) + "   ·   " +
+                                 other.When.ToString("MM/dd HH:mm") + I18n.T(" 초기화", " reset"),
+                       34, 180, 13, muted);
         }
         TextAt(I18n.T("일별 토큰", "Daily tokens"), 19, 233, 17, white, true);
         var chosen = today.AddDays(hover < 0 ? 0 : hover - 13);
@@ -400,6 +417,9 @@ partial class Leaf : Form
                          (l == null ? I18n.T("로컬 기록 대기", "Waiting for data")
                                     : Label(l) + " " + Pct(l) + "  |  " + l.When.ToString("MM/dd HH:mm") +
                                           I18n.T(" 초기화", " reset"));
+        if (l != null && l.Credits(false) != null)
+            tooltip = "Quota Leaf  ·  " + I18n.T("크레딧 ", "Credits ") + l.Credits(false) + "  |  " +
+                      Label(l) + " 0%  ·  " + l.When.ToString("MM/dd HH:mm");
         tray.Text = tooltip.Substring(0, Math.Min(63, tooltip.Length));
         if (s == iconText)
             return;

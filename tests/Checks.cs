@@ -121,6 +121,23 @@ class Checks
                "reject unrelated bucket");
         w["usedPercent"] = 100;
         Verify(AccountSnapshot.Parse(response, null).Limits[0].Left == 0, "zero remaining is valid");
+        bucket["credits"] = new D { { "balance", "12345.678900" }, { "unlimited", false } };
+        var zero = AccountSnapshot.Parse(response, null).Limits.Single();
+        Verify(zero.Credits(false) == "12,345.68" && zero.Credits(true) == "12,345",
+               "credit balance at exhaustion");
+        zero.Left = 1;
+        Verify(zero.Credits(false) == null, "percentage restored after reset");
+        zero.Left = 0;
+        zero.Reset = 1;
+        Verify(zero.Credits(true) == null, "expired credits hidden");
+        bucket["credits"] = new D { { "balance", null }, { "unlimited", true } };
+        Verify(AccountSnapshot.Parse(response, null).Limits.Single().Credits(false) == "∞",
+               "unlimited credits");
+        bucket["credits"] = new D { { "balance", "0.00" } };
+        Verify(AccountSnapshot.Parse(response, null).Limits.Single().Credits(true) == "0", "zero balance");
+        bucket["credits"] = new D { { "balance", "not a number" } };
+        Verify(AccountSnapshot.Parse(response, null).Limits.Single().Credits(true) == null,
+               "unknown balance hidden");
         w["resetsAt"] = 1;
         Verify(AccountSnapshot.Parse(response, null) == null, "expired account snapshot");
         Prefs.Current.Connected = true;
@@ -141,5 +158,72 @@ class Checks
                 Verify(img.Width > 0, "dashboard with no sessions");
             }
         }
+        CheckSplit();
+    }
+    static string MakeEvent(int second, int used, int balance, int total, int tokens, int week = 0)
+    {
+        var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+        string stamp =
+            new DateTime(2026, 12, 31, 3, 0, second, DateTimeKind.Utc).AddDays(7 * week).ToString("o");
+        return json.Serialize(new {
+            timestamp = stamp, type = "event_msg",
+            payload =
+                new { type = "token_count",
+                      info = new { total_token_usage = new { total_tokens = total },
+                                   last_token_usage = new { total_tokens = tokens, output_tokens = tokens } },
+                      rate_limits =
+                          new { limit_id = "codex",
+                                primary = new { window_minutes = 10080, used_percent = used,
+                                                resets_at = 1799212339 + week * 604800 },
+                                credits = new { balance = balance.ToString(), unlimited = false } } }
+        }) + "\n";
+    }
+    static void CheckSplit()
+    {
+        int files, errors;
+        Scan.Root = Path.Combine(Scan.Root, "credit-fixture");
+        Scan.Home = Path.Combine(Scan.Root, "cache");
+        var dir = Directory.CreateDirectory(Path.Combine(Scan.Root, "sessions"));
+        string a = Path.Combine(dir.FullName, "a.jsonl"), b = Path.Combine(dir.FullName, "b.jsonl");
+        string ctx = "{\"timestamp\":\"2026-12-31T02:55:00Z\",\"type\":\"turn_context\",\"payload\":{" +
+                     "\"model\":\"gpt-6.3-astra\"}}\n";
+        File.WriteAllText(a, ctx + MakeEvent(1, 99, 1000, 30, 30) + MakeEvent(3, 100, 1000, 50, 20));
+        File.WriteAllText(b, ctx + MakeEvent(2, 99, 1000, 50, 50) + MakeEvent(4, 99, 1000, 80, 30));
+        var result = Scan.Run(out files, out errors);
+        var ledger = result.Split;
+        Verify(errors == 0 && ledger.Cut > 0 && ledger.Opening == 1000m,
+               "first zero across simultaneous chats");
+        Verify(result.Chats.All(c => Math.Abs(ledger.Share(c).Value - 50) < 0.00001),
+               "stale 99% cannot reopen quota");
+        File.AppendAllText(a, MakeEvent(5, 100, 975, 60, 10) + MakeEvent(6, 100, 990, 60, 10) +
+                                  MakeEvent(7, 100, 920, 60, 10));
+        result = Scan.Run(out files, out errors);
+        var limit = result.Limits.Single();
+        var ca = result.Chats.Single(c => c.Id == "a");
+        var cb = result.Chats.Single(c => c.Id == "b");
+        ledger = result.Split;
+        Verify(ledger.Net(limit) == 80m, "net drop avoids counting stale balances twice");
+        Verify(ledger.Extra(ca, limit) == 20m && ledger.Extra(cb, limit) == 60m,
+               "post-cutoff weights and token deduplication");
+        Verify(ledger.Share(ca) == 50 && ledger.Share(cb) == 50, "weekly estimates remain frozen");
+        File.WriteAllText(Path.Combine(dir.FullName, "late.jsonl"), ctx + MakeEvent(8, 100, 880, 20, 20));
+        result = Scan.Run(out files, out errors);
+        limit = result.Limits.Single();
+        ledger = result.Split;
+        var late = result.Chats.Single(c => c.Id == "late");
+        Verify(ledger.Share(late) == 0 && ledger.Extra(late, limit) == 40m, "new chat only consumes credits");
+        Verify(result.Chats.Sum(c => ledger.Extra(c, limit)) == 120m, "credit allocations reconcile");
+        limit.Balance = null;
+        Verify(ledger.Extra(late, limit) == null, "missing balance is not zero");
+        limit.Balance = 1100;
+        Verify(ledger.Net(limit) == null, "balance above opening");
+        File.AppendAllText(a, ctx.Replace("gpt-6.3-astra", "other") + MakeEvent(9, 100, 875, 80, 20));
+        result = Scan.Run(out files, out errors);
+        Verify(result.Split.UnknownAfter && !result.Split.UnknownBefore &&
+                   result.Split.Share(result.Chats.First()).HasValue,
+               "unknown post-quota rate preserves frozen shares");
+        File.AppendAllText(a, MakeEvent(10, 2, 875, 100, 20, 1));
+        result = Scan.Run(out files, out errors);
+        Verify(result.Split.Cut == 0 && result.Chats.Count == 1, "new week clears cutoff and old credits");
     }
 }

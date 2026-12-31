@@ -63,6 +63,8 @@ internal sealed class AccountSnapshot
                 continue;
             s.Limits.Add(new Limit { Minutes = mins, Reset = reset, Left = 100 - used });
         }
+        foreach (var limit in s.Limits)
+            limit.ReadCredits(Get(bucket, "credits") as D);
         if (s.Limits.Count == 0)
             return null;
         D summary = Get(activity, "summary") as D;
@@ -170,7 +172,7 @@ internal static class ConnectedClient
                 input.WriteLine(
                     @"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""quota_" +
                     @"leaf"",""title"":""Quota " +
-                    @"Leaf"",""version"":""0.2.0""},""capabilities"":{""experimentalApi"":true}}}");
+                    @"Leaf"",""version"":""0.3.0""},""capabilities"":{""experimentalApi"":true}}}");
                 var init = Receive(p, json, timer, cancel);
                 if (Convert.ToString(init["id"]) != "1" || Result(init) == null)
                     throw new InvalidDataException();

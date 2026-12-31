@@ -16,6 +16,45 @@ public class Limit
 {
     public long Minutes, Reset;
     public double Left;
+    public decimal? Balance;
+    public bool Unlimited;
+    public void ReadCredits(D credits)
+    {
+        if (credits == null || Left != 0)
+            return;
+        object raw;
+        Unlimited = credits.TryGetValue("unlimited", out raw) && true.Equals(raw);
+        decimal amount;
+        if (!Unlimited && credits.TryGetValue("balance", out raw) &&
+            decimal.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture),
+                             NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                             CultureInfo.InvariantCulture, out amount) &&
+            amount >= 0)
+            Balance = amount;
+    }
+    public string Credits(bool compact)
+    {
+        if (Left != 0 || When <= DateTime.Now)
+            return null;
+        if (Unlimited)
+            return "∞";
+        if (!Balance.HasValue)
+            return null;
+        decimal n = Balance.Value;
+        if (n > 0 && n < 0.01m)
+            return "<0.01";
+        if (!compact && n < 1000000000m)
+            return n.ToString("N2", CultureInfo.InvariantCulture);
+        if (n < 1)
+            return (decimal.Truncate(n * 100) / 100).ToString("0.##", CultureInfo.InvariantCulture);
+        if (n < 1000000m)
+            return decimal.Truncate(n).ToString("N0", CultureInfo.InvariantCulture);
+        if (n < 1000000000m)
+            return (n / 1000000m).ToString("0.#", CultureInfo.InvariantCulture) + "M";
+        if (n < 1000000000000m)
+            return (n / 1000000000m).ToString("0.#", CultureInfo.InvariantCulture) + "B";
+        return n.ToString("0.#E+0", CultureInfo.InvariantCulture);
+    }
     public DateTime When
     {
         get {
@@ -26,6 +65,33 @@ public class Limit
 public class Record
 {
     public long Week;
+    public long FirstZero, FirstPositive;
+    public decimal? Opening;
+    public List<WeekEvent> Events = new List<WeekEvent>();
+    [System.Web.Script.Serialization.ScriptIgnore]
+    public WeekSplit Split = new WeekSplit();
+
+    public void Observe(Limit limit, long ms)
+    {
+        if (Math.Abs(Week - limit.Reset) > 60)
+        {
+            Week = limit.Reset;
+            Models.Clear();
+            Events.Clear();
+            FirstZero = FirstPositive = 0;
+            Opening = null;
+        }
+        if (limit.Left == 0)
+        {
+            if (FirstZero == 0 || ms < FirstZero)
+            {
+                FirstZero = ms;
+                Opening = limit.Unlimited ? null : limit.Balance;
+            }
+        }
+        else if (FirstPositive == 0 || ms < FirstPositive)
+            FirstPositive = ms;
+    }
     public string ChatId = "", Model = "unknown", Project = "";
     public Dictionary<string, Usage> Models = new Dictionary<string, Usage>();
     [System.Web.Script.Serialization.ScriptIgnore]
@@ -54,7 +120,7 @@ class Scan
             string id = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(Root)))
                             .Replace("-", "")
                             .Substring(0, 16);
-            return Path.Combine(Home, "counts-v3-" + id + ".json");
+            return Path.Combine(Home, "counts-v3-split-" + id + ".json");
         }
     }
     static JavaScriptSerializer js = new JavaScriptSerializer() { MaxJsonLength = 32000000 };
@@ -109,11 +175,18 @@ class Scan
             }
             if (ls.Count > 0)
             {
+                foreach (var limit in ls)
+                    limit.ReadCredits(Field(q, "credits") as D);
                 r.Limits = ls;
                 r.Stamp = time.UtcDateTime.ToString("o");
                 r.Plan = (string)Field(q, "plan_type") ?? "";
             }
         }
+        var weekly = r.Limits.FirstOrDefault(l => l.Minutes == 10080);
+        bool inWindow = weekly != null && time.ToUnixTimeSeconds() >= weekly.Reset - 604805 &&
+                        time.ToUnixTimeSeconds() < weekly.Reset;
+        if (inWindow)
+            r.Observe(weekly, time.ToUnixTimeMilliseconds());
         D info = Field(p, "info") as D;
         long total = Num(Field(info, "total_token_usage") as D, "total_tokens");
         long last = Num(Field(info, "last_token_usage") as D, "total_tokens");
@@ -126,20 +199,19 @@ class Scan
         if (!r.Days.ContainsKey(day))
             r.Days[day] = 0;
         r.Days[day] += last;
-        var wlimit = r.Limits.FirstOrDefault(l => l.Minutes == 10080);
-        if (wlimit == null || time.ToUnixTimeSeconds() < wlimit.Reset - 604800 - 5 ||
-            time.ToUnixTimeSeconds() >= wlimit.Reset)
+        if (!inWindow)
             return;
-        if (Math.Abs(wlimit.Reset - r.Week) > 60)
-        {
-            r.Week = wlimit.Reset;
-            r.Models.Clear();
-        }
         Usage u;
         if (!r.Models.TryGetValue(r.Model, out u))
             r.Models[r.Model] = u = new Usage();
         var part = Field(info, "last_token_usage") as D;
-        u.Add(Num(part, "input_tokens"), Num(part, "cached_input_tokens"), Num(part, "output_tokens"));
+        var piece = new Usage();
+        piece.Add(Num(part, "input_tokens"), Num(part, "cached_input_tokens"), Num(part, "output_tokens"));
+        u.Add(piece.Input + piece.Cached, piece.Cached, piece.Output);
+        double[] prices;
+        r.Events.Add(
+            new WeekEvent { At = time.ToUnixTimeMilliseconds(),
+                            Weight = Chat.Rates.TryGetValue(r.Model, out prices) ? piece.Cost(prices) : -1 });
     }
     static void Read(FileInfo fi, Record r)
     {
@@ -313,6 +385,18 @@ class Scan
             }
         }
         all.Chats = Chat.Collect(next.Values, all.Limits.FirstOrDefault(l => l.Minutes == 10080));
+        var currentLimit = all.Limits.FirstOrDefault(l => l.Minutes == 10080);
+        all.Split = WeekSplit.Build(next.Values, all.Chats, currentLimit);
+        if (all.Split.Cut > 0)
+            all.Chats =
+                all.Chats.OrderByDescending(c => c.ExtraWeight).ThenByDescending(c => c.Included).ToList();
+        if (currentLimit != null)
+        {
+            foreach (var rec in next.Values)
+                if (rec.Week < currentLimit.Reset - 60)
+                    rec.Events.Clear();
+        }
+
         dirty |= db.Count != next.Count;
         db = next;
         errors += skipped;
@@ -331,5 +415,86 @@ class Scan
                 errors++;
             }
         return all;
+    }
+}
+
+public sealed class WeekEvent
+{
+    public long At;
+    public double Weight;
+}
+
+// Time order is shared by all chats. A late 99% snapshot cannot reopen a spent week.
+public sealed class WeekSplit
+{
+    public long Cut;
+    public decimal? Opening;
+    public bool HasHistory;
+    public bool UnknownBefore, UnknownAfter;
+    public double Before, After;
+
+    public static WeekSplit Build(IEnumerable<Record> rows, List<Chat> chats, Limit weekly)
+    {
+        var result = new WeekSplit();
+        if (weekly == null)
+            return result;
+        var active = rows.Where(r => Math.Abs(r.Week - weekly.Reset) <= 60).ToList();
+        var first = active.Where(r => r.FirstZero > 0).OrderBy(r => r.FirstZero).FirstOrDefault();
+        if (first == null)
+            return result;
+        result.Cut = first.FirstZero;
+        result.Opening = first.Opening;
+        result.HasHistory = active.Any(r => r.FirstPositive > 0 && r.FirstPositive < result.Cut);
+        var byId = chats.ToDictionary(c => c.Id);
+        foreach (var r in active)
+        {
+            Chat c;
+            if (String.IsNullOrEmpty(r.ChatId) || !byId.TryGetValue(r.ChatId, out c))
+                continue;
+            foreach (var item in r.Events)
+            {
+                if (item.At <= result.Cut)
+                {
+                    if (item.Weight < 0)
+                        result.UnknownBefore = true;
+                    else
+                        c.Included += item.Weight;
+                }
+                else
+                {
+                    if (item.Weight < 0)
+                        result.UnknownAfter = true;
+                    else
+                        c.ExtraWeight += item.Weight;
+                }
+            }
+        }
+        result.Before = chats.Sum(c => c.Included);
+        result.After = chats.Sum(c => c.ExtraWeight);
+        return result;
+    }
+    public decimal? Net(Limit weekly)
+    {
+        if (Cut == 0 || weekly == null || weekly.Left != 0 || weekly.Unlimited || !Opening.HasValue ||
+            !weekly.Balance.HasValue || weekly.Balance.Value > Opening.Value)
+            return null;
+        return Opening.Value - weekly.Balance.Value;
+    }
+    public double? Share(Chat chat)
+    {
+        if (!HasHistory || Before <= 0 || UnknownBefore)
+            return null;
+        return 100 * chat.Included / Before;
+    }
+    public decimal? Extra(Chat chat, Limit weekly)
+    {
+        decimal? net = Net(weekly);
+        if (!net.HasValue || UnknownAfter)
+            return null;
+        if (net.Value == 0)
+            return 0m;
+        if (After <= 0)
+            return null;
+        return net.Value * (decimal)chat.ExtraWeight / (decimal)After;
     }
 }
