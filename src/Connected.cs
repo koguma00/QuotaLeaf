@@ -124,6 +124,14 @@ internal static class ConnectedClient
         }
         throw new FileNotFoundException();
     }
+    internal static bool HasLogin(D response)
+    {
+        object account, kind;
+        if (response == null || !response.TryGetValue("account", out account) || !(account is D) ||
+            !((D)account).TryGetValue("type", out kind))
+            return false;
+        return string.Equals(kind as string, "chatgpt", StringComparison.OrdinalIgnoreCase);
+    }
     static D Receive(Process p, JavaScriptSerializer json, Stopwatch clock, CancellationToken cancel)
     {
         while (clock.ElapsedMilliseconds < 16000)
@@ -172,11 +180,17 @@ internal static class ConnectedClient
                 input.WriteLine(
                     @"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""quota_" +
                     @"leaf"",""title"":""Quota " +
-                    @"Leaf"",""version"":""0.3.0""},""capabilities"":{""experimentalApi"":true}}}");
+                    @"Leaf"",""version"":""0.4.0""},""capabilities"":{""experimentalApi"":true}}}");
                 var init = Receive(p, json, timer, cancel);
                 if (Convert.ToString(init["id"]) != "1" || Result(init) == null)
                     throw new InvalidDataException();
                 input.WriteLine(@"{""method"":""initialized""}");
+                input.WriteLine(@"{""id"":4,""method"":""account/read"",""params"":{""refreshToken"":false}}");
+                var auth = Receive(p, json, timer, cancel);
+                if (Convert.ToString(auth["id"]) != "4" || Result(auth) == null)
+                    throw new InvalidDataException();
+                if (!HasLogin(Result(auth)))
+                    throw new SignInRequiredException();
                 input.WriteLine(@"{""id"":2,""method"":""account/rateLimits/read""}");
                 input.WriteLine(@"{""id"":3,""method"":""account/usage/read""}");
                 D limits = null, activity = null;
@@ -223,6 +237,8 @@ internal static class ConnectedClient
     }
 }
 
+internal sealed class SignInRequiredException : Exception {}
+
 partial class Leaf
 {
     AccountSnapshot server;
@@ -230,56 +246,61 @@ partial class Leaf
     DateTime nextSync = DateTime.MinValue;
     string syncError = "";
     CancellationTokenSource request;
-    bool connected
-    {
-        get {
-            return Prefs.Current.Connected;
-        }
-    }
+    bool loginRequired;
     bool Online
     {
-        get {
-            return connected && server != null;
-        }
+        get { return server != null && server.Limits.Any(l => l.When > DateTime.Now); }
     }
     List<Limit> Limits
     {
-        get {
-            return Online ? server.Limits : data.Limits;
-        }
+        get { return Online ? server.Limits.Where(l => l.When > DateTime.Now).ToList() : emptyLimits; }
     }
     List<Chat> VisibleChats
     {
-        get {
-            return Online && !server.SameWindow(data) ? emptyChats : data.Chats;
-        }
+        get { return Online && server.SameWindow(data) ? data.Chats : emptyChats; }
     }
+    readonly List<Limit> emptyLimits = new List<Limit>();
     readonly List<Chat> emptyChats = new List<Chat>();
     string SourceLabel()
     {
-        if (!connected)
-            return I18n.T("로컬 모드", "Local mode");
         if (Online)
             return "Connected  ·  " + server.At.ToString("HH:mm:ss") +
                    (syncing ? I18n.T("  갱신 중", "  updating") : "");
-        if (syncing)
-            return I18n.T("계정 조회 중  ·  로컬 표시", "Connecting  ·  local data");
-        return I18n.T("로컬 전환  ·  ", "Local fallback  ·  ") + syncError;
+        if (syncing || (syncError == "" && server == null))
+            return I18n.T("계정 조회 중", "Connecting");
+        if (server != null) return I18n.T("새 한도 조회 대기", "Awaiting reset");
+        return syncError;
     }
-    void ToggleConnection()
+    string ShortStatus()
     {
-        if (request != null)
-            request.Cancel();
-        request = null;
-        server = null;
-        syncing = false;
-        syncError = "";
-        Prefs.Current.Connected = !connected;
-        nextSync = DateTime.MinValue;
-        selectedId = null;
-        firstRow = 0;
-        UpdateDisplay();
-        RefreshData(true);
+        return syncing || (syncError == "" && server == null) ? I18n.T("조회 중", "Loading")
+            : loginRequired ? I18n.T("로그인 필요", "Sign in")
+            : I18n.T("다시 시도", "Retry");
+    }
+    void OpenCodex()
+    {
+        try
+        {
+            ConnectedClient.Locate();
+            Process.Start(new ProcessStartInfo(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                @"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App") { UseShellExecute = false });
+        }
+        catch
+        {
+            System.Windows.Forms.MessageBox.Show(I18n.T("Windows용 Codex를 설치하고 ChatGPT로 로그인하세요.",
+                "Install Codex for Windows and sign in with ChatGPT."), "Quota Leaf");
+        }
+    }
+    void DrawAccountPrompt()
+    {
+        TextAt(SourceLabel(), 34, 78, 18, white, true);
+        TextAt(I18n.T("Codex에서 ChatGPT로 로그인한 후 새로고침하세요.",
+                      "Sign in with ChatGPT in Codex, then refresh."), 34, 114, 13, muted);
+        Box(34, 152, 150, 38, dim, 8);
+        TextAt(I18n.T("Codex 열기  ↗", "Open Codex  ↗"), 50, 161, 14, green, true);
+        Box(198, 152, 126, 38, dim, 8);
+        TextAt(I18n.T("새로고침", "Refresh"), 216, 161, 14, white, true);
     }
     void UpdateDisplay()
     {
@@ -291,7 +312,7 @@ partial class Leaf
     }
     void SyncAccount(bool force)
     {
-        if (!connected || syncing || preview || !IsHandleCreated || (!force && DateTime.Now < nextSync))
+        if (syncing || preview || !IsHandleCreated || (!force && DateTime.Now < nextSync && (server == null || Online)))
             return;
         if (force && Online && (DateTime.Now - server.At).TotalSeconds < 5)
             return;
@@ -301,10 +322,16 @@ partial class Leaf
         Invalidate();
         ThreadPool.QueueUserWorkItem(delegate {
             AccountSnapshot result = null;
+            bool needsLogin = false;
             string failure = I18n.T("한도 정보 없음", "No quota data");
             try
             {
                 result = ConnectedClient.Read(source.Token);
+            }
+            catch (SignInRequiredException)
+            {
+                needsLogin = true;
+                failure = I18n.T("Codex 로그인 필요", "Sign in to Codex");
             }
             catch (FileNotFoundException)
             {
@@ -330,10 +357,21 @@ partial class Leaf
                     {
                         request = null;
                         syncing = false;
+                        bool firstRead = !Online && result != null;
+                        loginRequired = needsLogin;
                         server = result;
+                        if (result == null || !server.SameWindow(data))
+                        {
+                            selectedId = null;
+                            firstRow = 0;
+                            fullWeek = false;
+                        }
                         syncError = result == null ? failure : "";
                         nextSync = DateTime.Now.AddMinutes(2);
+                        if (result != null && result.Limits.Min(l => l.When) < nextSync)
+                            nextSync = result.Limits.Min(l => l.When);
                         UpdateDisplay();
+                        if (firstRead) RefreshData();
                     }
                     source.Dispose();
                 });

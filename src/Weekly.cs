@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 using System.Linq;
@@ -136,7 +136,7 @@ partial class Leaf
             split.Cut == 0
                 ? I18n.T("전환 시각 확인 중", "Waiting for a local snapshot")
                 : DateTimeOffset.FromUnixTimeMilliseconds(split.Cut).LocalDateTime.ToString("MM/dd HH:mm");
-        TextAt(chosen == null ? I18n.T("주간 한도와 추가 사용", "Quota and credits")
+        TextAt(chosen == null ? I18n.T("주간 한도와 추가 사용 추정", "Estimated chat usage")
                               : I18n.T("채팅별 계산 내역", "Chat breakdown"),
                18, 65, 19, white, true);
         TextAt(I18n.T("순감소  ", "Net drop  ") + ExtraLabel(net), 460, 69, 15, blue, true, true);
@@ -229,25 +229,25 @@ partial class Leaf
         TextAt(I18n.T("충전·환불·다른 기기 사용 시 실제 차감과 다를 수 있습니다.",
                       "Top-ups, refunds and other devices affect the estimate."),
                18, 552, 12, muted);
-        TextAt(connected ? SourceLabel() : I18n.T("로컬 기록", "Local history"), 18, 575, 12, muted);
+        TextAt(SourceLabel(), 18, 575, 12, muted);
         TextAt(I18n.T("새로고침", "Refresh"), 460, 574, 13, green, true, true);
     }
     bool fullWeek;
     void DrawChats()
     {
+        if (!Online) { DrawAccountPrompt(); return; }
         var w = Limits.FirstOrDefault(l => l.Minutes == 10080);
         var chats = VisibleChats;
         var chosen = chats.FirstOrDefault(c => c.Id == selectedId);
-        if (w == null || w.When <= DateTime.Now || chats.Count == 0)
+        if (w == null || chats.Count == 0)
         {
-            TextAt(
-                Online && ready ? I18n.T("이번 주 로컬 채팅 기록 대기 중", "Waiting for matching local chats")
-                : ready
-                    ? I18n.T("새 주간 한도 기록을 기다리고 있습니다", "Waiting for a weekly usage snapshot")
-                    : I18n.T("세션 기록을 읽고 있습니다…", "Reading sessions…"),
-                22, 115, 16, white, true);
-            TextAt(SourceLabel(), 22, 155, 13, muted);
-            TextAt(I18n.T("새로고침", "Refresh"), 460, 574, 13, green, true, true);
+            string msg = w == null ? I18n.T("계정에 주간 한도 정보가 없습니다", "No weekly account limit available")
+                : !ready ? I18n.T("채팅 집계 중", "Reading chats")
+                : files == 0 ? I18n.T("이 PC에 채팅 기록이 없습니다", "No chats found on this PC")
+                : I18n.T("이번 주 계정 한도와 일치하는 채팅이 없습니다", "No chats match this account window");
+            TextAt(msg,22,115,16,white,true);
+            TextAt(SourceLabel(),22,155,13,muted);
+            TextAt(I18n.T("새로고침","Refresh"),460,574,13,green,true,true);
             return;
         }
         bool spent = data.Split.Cut > 0 || w.Left == 0;
@@ -352,12 +352,7 @@ partial class Leaf
         TextAt(I18n.T("다른 기기와 ChatGPT 사용분도 이 PC의 채팅에 배분될 수 있습니다.",
                       "Other devices and ChatGPT may inflate local estimates."),
                18, 552, 12, muted);
-        DateTime date;
-        DateTime.TryParse(data.Stamp, out date);
-        TextAt((connected
-                    ? SourceLabel()
-                    : I18n.T("한도 기록  ", "Snapshot  ") + date.ToLocalTime().ToString("MM/dd HH:mm:ss")) +
-                   (errors > 0 ? I18n.T("  ·  오류 ", "  ·  Errors ") + errors + I18n.T("건", "") : ""),
+        TextAt(SourceLabel() + (errors > 0 ? I18n.T("  ·  오류 ", "  ·  Errors ") + errors + I18n.T("건", "") : ""),
                18, 575, 12, muted);
         TextAt(I18n.T("새로고침", "Refresh"), 460, 574, 13, green, true, true);
     }
@@ -596,47 +591,25 @@ partial class Leaf
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             var w = app.MainLimit();
             var weekly = app.Limits.FirstOrDefault(l => l.Minutes == 10080);
-            using (var f = new Font(I18n.FontName, 11.5f, FontStyle.Bold, GraphicsUnit.Pixel)) using (
-                var small = new Font(
-                    I18n.FontName, 10.2f, FontStyle.Bold,
-                    GraphicsUnit
-                        .Pixel)) using (var number =
-                                            new Font(
-                                                "Segoe UI", 14.5f, FontStyle.Bold,
-                                                GraphicsUnit
-                                                    .Pixel)) using (var accent =
-                                                                        new SolidBrush(C(
-                                                                            w != null && w.Left <= 20
-                                                                                ? (light ? "994600"
-                                                                                         : "FFCB79")
-                                                                                : (light
-                                                                                       ? "007968"
-                                                                                       : "60E6B" +
-                                                                                             "A")))) using (var m =
-                                                                                                                new SolidBrush(C(
-                                                                                                                    light
-                                                                                                                        ? "495B72"
-                                                                                                                        : "9FB2BE"))) using (var b =
-                                                                                                                                                 new SolidBrush(C(
-                                                                                                                                                     light
-                                                                                                                                                         ? "192638"
-                                                                                                                                                         : "F0F5F6"))) using (var rule =
-                                                                                                                                                                                  new Pen(
-                                                                                                                                                                                      C(light
-                                                                                                                                                                                            ? "B4C0C8"
-                                                                                                                                                                                            : "526272"),
-                                                                                                                                                                                      0.8f)) using (var center = new StringFormat {
-                Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
+            string accentColor = w != null && w.Left <= 20 ? (light ? "994600" : "FFCB79")
+                                                           : (light ? "007968" : "60E6BA");
+            using (var f = new Font(I18n.FontName, 11.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var small = new Font(I18n.FontName, 10.2f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var number = new Font("Segoe UI", 14.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var accent = new SolidBrush(C(accentColor)))
+            using (var m = new SolidBrush(C(light ? "495B72" : "9FB2BE")))
+            using (var b = new SolidBrush(C(light ? "192638" : "F0F5F6")))
+            using (var rule = new Pen(C(light ? "B4C0C8" : "526272"), 0.8f))
+            using (var center = new StringFormat {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
                 FormatFlags = StringFormatFlags.NoWrap
             })
             {
-                if (app.connected)
-                {
-                    using (var dot = new SolidBrush(C(app.Online    ? (light ? "007968" : "60E6BA")
-                                                      : app.syncing ? (light ? "495B72" : "9FB2BE")
-                                                                    : (light ? "994600" : "FFCB79"))))
-                        g.FillEllipse(dot, 128, 9, 4, 4);
-                }
+                using (var dot = new SolidBrush(C(app.Online    ? (light ? "007968" : "60E6BA")
+                                                  : app.syncing ? (light ? "495B72" : "9FB2BE")
+                                                                : (light ? "994600" : "FFCB79"))))
+                    g.FillEllipse(dot, 128, 9, 4, 4);
                 g.DrawLine(rule, 126, 6, 126, 38);
                 g.DrawLine(rule, 232, 6, 232, 38);
                 string[] labels = { "CPU", "GPU", "RAM" },
@@ -662,7 +635,7 @@ partial class Leaf
                     g.DrawString(app.Pct(w), number, accent, new RectangleF(186, 1, 42, 20), center);
                 }
                 g.DrawString(w == null
-                                 ? (app.ready ? I18n.T("기록 없음", "No data") : I18n.T("집계 중", "Loading"))
+                                 ? app.ShortStatus()
                                  : w.When.ToString("M'/'d HH:mm") + I18n.T(" 초기화", " reset"),
                              w != null && w.When.Month >= 10 && w.When.Day >= 10 ? small : f, b,
                              new RectangleF(126, 21, 106, 20), center);

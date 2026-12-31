@@ -24,7 +24,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
     }
     if ($Package) {
-        $zip = 'QuotaLeaf-v0.3.0-win-x64.zip'
+        $zip = 'QuotaLeaf-v0.4.0-win-x64.zip'
         Compress-Archive -LiteralPath 'build\QuotaLeaf.exe','LICENSE','USAGE.txt' -DestinationPath "build\$zip" -Force
         $sha = (Get-FileHash -LiteralPath "build\$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
         "$sha  $zip" | Set-Content -Encoding ascii build\SHA256SUMS.txt

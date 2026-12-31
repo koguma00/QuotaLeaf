@@ -13,26 +13,25 @@ The repository is source only. Never upload your working directory, personal scr
 
 The Windows workflow runs on pull requests, main pushes, version tags and manual dispatch. It has read-only repository access and uploads a build artifact. It does not create a release. Review the run and download the artifact for the commit to be released.
 
-Create a GitHub release using the matching tag (v0.3.0 for this build). Attach the inner QuotaLeaf-v0.3.0-win-x64.zip and SHA256SUMS.txt from the same build. Use the release notes below. Check the SHA-256 with Get-FileHash before publishing. Unsigned builds can differ across compilations. Do not mix checksums from different builds.
+Create a GitHub release using the matching tag (v0.4.0 for this build). Attach the inner QuotaLeaf-v0.4.0-win-x64.zip and SHA256SUMS.txt from the same build. Use the release notes below. Check the SHA-256 with Get-FileHash before publishing. Unsigned builds can differ across compilations. Do not mix checksums from different builds.
 
-## Quota Leaf v0.3.0 · Credit tracking
+## Quota Leaf v0.4.0 · Codex sign-in required
 
-[Download for Windows x64](https://github.com/koguma00/QuotaLeaf/releases/download/v0.3.0/QuotaLeaf-v0.3.0-win-x64.zip) · [SHA-256](https://github.com/koguma00/QuotaLeaf/releases/download/v0.3.0/SHA256SUMS.txt)
+[Download for Windows x64](https://github.com/koguma00/QuotaLeaf/releases/download/v0.4.0/QuotaLeaf-v0.4.0-win-x64.zip) · [SHA-256](https://github.com/koguma00/QuotaLeaf/releases/download/v0.4.0/SHA256SUMS.txt)
 
-- When the weekly allowance runs out, the taskbar and dashboard show the remaining credit balance if available.
-- Open **Usage** to see each chat's weekly share and estimated extra credits side by side. Select a chat to inspect the balances and token costs used in the calculation.
-- Weekly shares freeze at the first local record of 0% remaining. The app divides the net balance decrease by each chat's share of subsequent weighted token costs. The calculation restarts with the next weekly allowance.
+**Sign-in change** — This version automatically uses the ChatGPT sign-in in the packaged Codex Windows app. Account checks start on launch even if Connected Mode was previously off. A standalone CLI or API key is insufficient.
 
-Top-ups, refunds, other devices and delayed updates can affect estimates. A dash means there is insufficient data.
+- Limits, balances and token statistics come exclusively from your account. Missing data stays blank or pending. Local mode and automatic fallback have been removed.
+- If prompted, select **Open Codex**, sign in there and press **F5** in Quota Leaf.
+- Weekly shares and extra credits by chat remain estimates based on session metadata on this PC. They are hidden while disconnected or if the weekly windows do not match.
 
-**Upgrade** — Quit Quota Leaf, extract the ZIP and replace QuotaLeaf.exe in the same folder. The first launch rebuilds the usage cache. Requires Windows 11 x64 and .NET Framework 4.8. The executable is unsigned.
+Quit Quota Leaf, extract the ZIP and replace QuotaLeaf.exe in the same folder. Requires Windows 11 x64 and .NET Framework 4.8. This executable is unsigned.
 
 ### 한국어
 
-- 주간 한도를 다 쓰면 작업표시줄과 대시보드에 남은 크레딧이 표시됩니다. 잔액은 계정이나 로컬 기록에서 확인할 수 있을 때 표시됩니다.
-- 작업표시줄 오른쪽을 누르면 채팅별 주간 한도 소진량과 추가 크레딧 추정치를 함께 볼 수 있습니다. 채팅을 선택하면 계산에 사용한 잔액과 토큰 비용을 확인할 수 있습니다.
-- 처음 잔여량이 0%로 기록된 시점에 주간 비율을 고정하고, 이후 잔액 순감소분을 채팅별 토큰 비용 비중으로 나눕니다. 새 주가 시작되면 다시 집계합니다.
+**Windows용 Codex의 ChatGPT 로그인이 필요합니다.** 이전에 Connected Mode를 꺼 두었어도 실행하면 기존 로그인으로 계정 조회를 시작합니다. 로그인 안내가 뜨면 **Codex 열기**를 눌러 로그인한 후 Quota Leaf에서 **F5**를 누르세요.
 
-충전, 환불, 다른 기기 사용, 잔액 반영 지연으로 실제 차감액과 다를 수 있습니다. 계산에 필요한 정보가 부족한 항목은 —로 표시합니다.
+- 로컬 모드와 자동 전환을 제거했습니다. 한도, 크레딧 잔액, 일별 토큰과 누적 통계는 계정 응답만 표시합니다.
+- 채팅별 주간 소진량과 추가 크레딧은 이 PC의 사용 기록을 바탕으로 추정합니다. 계정 조회 실패 시 또는 주간 초기화 시각이 일치하지 않을 때는 숨깁니다.
 
-**업데이트** — 기존 앱을 종료한 뒤 압축을 풀고 같은 위치에 QuotaLeaf.exe를 덮어쓰세요. 첫 실행 시 사용량 캐시를 다시 만듭니다. 디지털 서명이 없는 실행 파일입니다. [한국어 사용 안내](https://github.com/koguma00/QuotaLeaf/blob/v0.3.0/README.ko.md)
+기존 앱을 종료하고 같은 위치에 실행 파일을 덮어쓰세요. 디지털 서명이 없는 실행 파일입니다. [한국어 사용 안내](https://github.com/koguma00/QuotaLeaf/blob/v0.4.0/README.ko.md)

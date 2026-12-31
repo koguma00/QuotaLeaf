@@ -103,22 +103,17 @@ partial class Leaf : Form
     {
         return t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
-    bool LocalDay(DateTime t)
-    {
-        return Online && !server.Days.ContainsKey(DayKey(t)) && data.Days.ContainsKey(DayKey(t));
-    }
     long Day(DateTime t)
     {
         long value;
-        if (Online && server.Days.TryGetValue(DayKey(t), out value))
-            return value;
-        return data.Days.TryGetValue(DayKey(t), out value) ? value : 0;
+        return Online && server.Days.TryGetValue(DayKey(t), out value) ? value : 0;
     }
     string DayLabel(DateTime t)
     {
-        if (Online && !server.Days.ContainsKey(DayKey(t)) && !LocalDay(t))
-            return I18n.T("기록 대기", "Pending");
-        return (LocalDay(t) ? I18n.T("로컬  ", "Local  ") : "") + Day(t).ToString("N0");
+        if (!Online) return "—";
+        if (!server.Days.ContainsKey(DayKey(t)))
+            return t.Date == DateTime.Today ? I18n.T("집계 대기", "Pending") : "—";
+        return Day(t).ToString("N0");
     }
     string Label(Limit l)
     {
@@ -194,17 +189,13 @@ partial class Leaf : Form
             return;
         }
         Box(18, 61, 444, 154, panel, 15);
-        if (l == null)
-            TextAt(ready && files == 0 ? I18n.T("Codex 세션 기록 없음", "No Codex sessions found")
-                   : ready             ? I18n.T("표시할 한도 기록이 없습니다", "No quota snapshot available")
-                                       : I18n.T("로컬 세션을 집계하고 있습니다…", "Reading local sessions…"),
-                   35, 114, 17, white, true);
+        if (l == null) DrawAccountPrompt();
         else
         {
             TextAt(credit != null ? I18n.T("남은 크레딧", "Credits remaining")
                                   : Label(l) + I18n.T(" 잔여량", " remaining"),
                    34, 76, 15, white, true);
-            TextAt((Online ? "CONNECTED   ·   " : "") + (Online ? server.Plan : data.Plan).ToUpperInvariant(),
+            TextAt("CONNECTED   ·   " + server.Plan.ToUpperInvariant(),
                    443, 78, 12, green, true, true);
             if (credit != null)
                 TextAt(credit, 30, 100, credit.Length > 10 ? 25 : 34, green, true);
@@ -236,7 +227,7 @@ partial class Leaf : Form
         TextAt(I18n.T("일별 토큰", "Daily tokens"), 19, 233, 17, white, true);
         var chosen = today.AddDays(hover < 0 ? 0 : hover - 13);
         TextAt((hover < 0 ? I18n.T("오늘", "Today") : chosen.ToString("MM/dd")) + "   " + DayLabel(chosen),
-               460, 234, 15, LocalDay(chosen) ? blue : green, true, true);
+               460, 234, 15, green, true, true);
         long peak = Enumerable.Range(0, 14).Max(i => Day(today.AddDays(-i)));
         Box(23, 358, 434, 1, dim);
         for (int i = 0; i < 14; i++)
@@ -245,41 +236,21 @@ partial class Leaf : Form
             long v = Day(t);
             float h = peak == 0 ? 0 : Math.Max(v > 0 ? 3 : 0, 83f * v / peak);
             Box(25 + i * 31, 358 - h, 23, h,
-                LocalDay(t)                     ? blue
-                : i == (hover < 0 ? 13 : hover) ? green
+                i == (hover < 0 ? 13 : hover) ? green
                                                 : bars,
                 4);
             if (i % 3 == 0 && i != 12 || i == 13)
                 TextAt(t.ToString("MM/dd"), 19 + i * 31, 364, 11, muted);
         }
-        int streak = 0, best = 0, run = 0;
-        DateTime prev = DateTime.MinValue;
-        foreach (var d in data.Days.Keys.OrderBy(a => a))
-        {
-            DateTime dt;
-            if (!DateTime.TryParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None,
-                                        out dt))
-                continue;
-            run = (dt - prev).Days == 1 ? run + 1 : 1;
-            best = Math.Max(run, best);
-            prev = dt;
-        }
-        while (data.Days.ContainsKey(DayKey(today.AddDays(-streak))))
-            streak++;
-        var span = Online && server.Longest.HasValue ? TimeSpan.FromSeconds(server.Longest.Value)
-                                                     : TimeSpan.FromMilliseconds(data.Longest);
-        long life = Online && server.Lifetime.HasValue ? server.Lifetime.Value : data.Days.Values.Sum();
-        long peakDay =
-            Online && server.Peak.HasValue ? server.Peak.Value : data.Days.Values.DefaultIfEmpty().Max();
-        if (Online)
-        {
-            streak = (int)(server.Streak ?? streak);
-            best = (int)(server.Best ?? best);
-        }
+        var span = Online && server.Longest.HasValue ? TimeSpan.FromSeconds(server.Longest.Value) : TimeSpan.Zero;
         string[] labels = { I18n.T("누적 토큰", "Total tokens"), I18n.T("하루 최대", "Daily peak"),
                             I18n.T("연속 / 최장", "Streak / best"), I18n.T("최장 턴", "Longest turn") };
-        string[] values = { F(life), F(peakDay), streak + " / " + best + I18n.T("일", "d"),
-                            (int)span.TotalHours + "h " + span.Minutes + "m" };
+        string[] values = {
+            Online && server.Lifetime.HasValue ? F(server.Lifetime.Value) : "—",
+            Online && server.Peak.HasValue ? F(server.Peak.Value) : "—",
+            Online && server.Streak.HasValue && server.Best.HasValue
+              ? server.Streak + " / " + server.Best + I18n.T("일", "d") : "—",
+            Online && server.Longest.HasValue ? (int)span.TotalHours + "h " + span.Minutes + "m" : "—" };
         for (int i = 0; i < 4; i++)
         {
             TextAt(labels[i], 20 + i * 112, 399, 12, muted);
@@ -296,23 +267,11 @@ partial class Leaf : Form
             TextAt(percent[i], x + 9, 492, 19, colors[i], true);
             Spark(history[i], x + 73, 511, colors[i]);
         }
-        TextAt(SourceLabel(), 19, 544, 13, Online ? green : connected ? amber : muted, true);
-        DateTime last;
-        bool has = DateTime.TryParse(data.Stamp, out last);
-        string info =
-            Online
-                ? (server.Full ? I18n.T("계정 통계", "Account") : I18n.T("일부 로컬 통계", "Mixed stats")) +
-                      (server.Days.Count == 0 ? ""
-                                              : I18n.T("  ·  일별 집계 ", "  ·  through ") +
-                                                    server.Days.Keys.OrderBy(d => d).Last().Substring(5)) +
-                      (Enumerable.Range(0, 14).Any(i => LocalDay(today.AddDays(-i)))
-                           ? I18n.T("  ·  파랑은 로컬", "  ·  blue = local")
-                           : "")
-            : has ? I18n.T("로컬 한도 기록  ", "Local snapshot  ") +
-                        last.ToLocalTime().ToString("MM/dd HH:mm:ss")
-                  : I18n.T("한도 기록 없음", "No quota snapshot");
-        TextAt(info + (errors > 0 ? I18n.T("  ·  오류 ", "  ·  Errors ") + errors : ""), 19, 570, 12,
-               errors > 0 ? amber : muted);
+        TextAt(SourceLabel(), 19, 544, 13, Online ? green : amber, true);
+        string info = Online ? (server.Full ? I18n.T("계정 통계", "Account") : I18n.T("일부 통계 대기 중", "Some stats pending")) +
+            (server.Days.Count == 0 ? "" : I18n.T("  ·  일별 집계 ", "  ·  through ") +
+            server.Days.Keys.OrderBy(d => d).Last().Substring(5)) : I18n.T("Codex 계정에서만 조회합니다.", "Codex account data only.");
+        TextAt(info, 19, 570, 12, muted);
         Box(363, 550, 98, 38, dim);
         TextAt(busy || syncing ? I18n.T("집계 중", "Loading") : I18n.T("새로고침", "Refresh"), 380, 558, 14,
                white, true);
@@ -349,6 +308,7 @@ partial class Leaf : Form
     void RefreshData(bool force = false)
     {
         SyncAccount(force);
+        if (!Online) { next = DateTime.Now.AddSeconds(30); return; }
         if (busy)
             return;
         busy = true;
@@ -369,7 +329,7 @@ partial class Leaf : Form
             try
             {
                 BeginInvoke((Action)delegate {
-                    if (result != null)
+                    if (result != null && Online)
                     {
                         data = result;
                         files = n;
@@ -389,12 +349,7 @@ partial class Leaf : Form
     }
     void CheckAlert()
     {
-        if (!alerts)
-            return;
-        DateTime updated;
-        if (!Online && (!DateTime.TryParse(data.Stamp, out updated) ||
-                        (DateTime.Now - updated.ToLocalTime()).TotalMinutes > 15))
-            return;
+        if (!alerts || !Online) return;
         foreach (var l in Limits)
         {
             var delta = (l.When - DateTime.Now).TotalMinutes;
@@ -413,9 +368,7 @@ partial class Leaf : Form
     {
         var l = MainLimit();
         string s = l == null || l.When <= DateTime.Now ? "Q" : Math.Floor(l.Left).ToString();
-        string tooltip = "Quota Leaf  ·  " + (Online ? "Connected  ·  " : "Local  ·  ") +
-                         (l == null ? I18n.T("로컬 기록 대기", "Waiting for data")
-                                    : Label(l) + " " + Pct(l) + "  |  " + l.When.ToString("MM/dd HH:mm") +
+        string tooltip = "Quota Leaf  ·  " + (l == null ? SourceLabel() : Label(l) + " " + Pct(l) + "  |  " + l.When.ToString("MM/dd HH:mm") +
                                           I18n.T(" 초기화", " reset"));
         if (l != null && l.Credits(false) != null)
             tooltip = "Quota Leaf  ·  " + I18n.T("크레딧 ", "Credits ") + l.Credits(false) + "  |  " +
@@ -478,6 +431,12 @@ partial class Leaf : Form
                 Open(true);
             else
                 menu.Show(this, e.Location);
+            return;
+        }
+        if (!compact && !Online && y >= 152 && y <= 190)
+        {
+            if (x >= 34 && x <= 184) OpenCodex();
+            else if (x >= 198 && x <= 324) RefreshData(true);
             return;
         }
         if (!compact && !weeklyView && x >= 360 && y >= 545)

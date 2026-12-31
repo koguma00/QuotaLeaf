@@ -37,11 +37,10 @@ partial class Leaf
                 r.Chats.Add(chat);
             }
             app.data = r;
-            Prefs.Current.Connected = true;
             app.server =
                 new AccountSnapshot { At = DateTime.Now, Limits = r.Limits, Plan = "Pro", Lifetime = 54612000,
                                       Peak = 2880000,    Longest = 4230,    Streak = 14,  Best = 21 };
-            foreach (var d in r.Days.OrderBy(pair => pair.Key).Take(13))
+            foreach (var d in r.Days.OrderBy(pair => pair.Key))
                 app.server.Days[d.Key] = d.Value;
             app.ready = true;
             app.files = 5;

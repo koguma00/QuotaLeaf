@@ -18,7 +18,7 @@ class Checks
         Scan.Home = Path.Combine(Scan.Root, "cache");
         int n, e;
         Verify(Scan.Run(out n, out e).Chats.Count == 0 && n == 0, "missing session folder");
-        Verify(!Prefs.Current.Titles && !Prefs.Current.Alerts && !Prefs.Current.Connected,
+        Verify(!Prefs.Current.Titles && !Prefs.Current.Alerts,
                "privacy defaults");
         Prefs.Current.Korean = false;
         Prefs.Current.Disabled.Add("display-test");
@@ -140,12 +140,9 @@ class Checks
                "unknown balance hidden");
         w["resetsAt"] = 1;
         Verify(AccountSnapshot.Parse(response, null) == null, "expired account snapshot");
-        Prefs.Current.Connected = true;
-        Prefs.Save();
-        Prefs.Current = new Prefs();
+        File.WriteAllText(Path.Combine(Scan.Home, "settings.json"), "{\"Connected\":false,\"Titles\":false}");
         Prefs.Load();
-        Verify(Prefs.Current.Connected, "opt-in persists");
-        Prefs.Current.Connected = false;
+        Verify(!Prefs.Current.Titles, "accept older preferences");
         string scratchLink = Path.Combine(Scan.Home, "test-only.lnk");
         Verify(Startup.ManageAt(scratchLink, true), "create isolated shortcut");
         Verify(Startup.ManageAt(scratchLink), "read isolated shortcut");
@@ -156,8 +153,13 @@ class Checks
             {
                 app.DrawToBitmap(img, app.ClientRectangle);
                 Verify(img.Width > 0, "dashboard with no sessions");
+                Verify(app.VerifyAccountView(), "no local fallback for limits, daily tokens or chats");
+                app.DrawToBitmap(img, app.ClientRectangle);
             }
         }
+        Verify(!ConnectedClient.HasLogin(new D { { "account", null } }), "signed out");
+        Verify(!ConnectedClient.HasLogin(new D { { "account", new D { { "type", "apiKey" } } } }), "API key cannot supply account data");
+        Verify(ConnectedClient.HasLogin(new D { { "account", new D { { "type", "chatgpt" } } } }), "Codex sign-in recognized");
         CheckSplit();
     }
     static string MakeEvent(int second, int used, int balance, int total, int tokens, int week = 0)
@@ -225,5 +227,34 @@ class Checks
         File.AppendAllText(a, MakeEvent(10, 2, 875, 100, 20, 1));
         result = Scan.Run(out files, out errors);
         Verify(result.Split.Cut == 0 && result.Chats.Count == 1, "new week clears cutoff and old credits");
+    }
+}
+
+partial class Leaf
+{
+    public bool VerifyAccountView()
+    {
+        var now = DateTimeOffset.Now;
+        var local = new Limit { Minutes = 10080, Reset = now.AddDays(1).ToUnixTimeSeconds(), Left = 0,
+                                Balance = 99m };
+        data.Limits.Add(local);
+        data.Chats.Add(new Chat { Id = "test" });
+        data.Days[DayKey(DateTime.Today)] = 600;
+        if (Online || MainLimit() != null || Day(DateTime.Today) != 0 || VisibleChats.Count != 0)
+            return false;
+        server = new AccountSnapshot { At = DateTime.Now };
+        var reported = new Limit { Minutes = 10080, Reset = local.Reset, Left = 12 };
+        server.Limits.Add(reported);
+        if (!Online || MainLimit() != reported || VisibleChats.Count != 1 ||
+            Day(DateTime.Today) != 0 || DayLabel(DateTime.Today) == "0")
+            return false;
+        server.Days[DayKey(DateTime.Today)] = 0;
+        if (DayLabel(DateTime.Today) != "0") return false;
+        reported.Reset = now.AddMinutes(-1).ToUnixTimeSeconds();
+        if (Online || MainLimit() != null || VisibleChats.Count != 0) return false;
+        server = null;
+        loginRequired = true;
+        syncError = "Sign in to Codex";
+        return MainLimit() == null && VisibleChats.Count == 0 && DayLabel(DateTime.Today) == "—";
     }
 }
